@@ -31,6 +31,9 @@ internal sealed unsafe class RadialOverlay : NativeWindow
     private (int X, int Y) _origin;   // screen position of the window's top-left pixel
     private (int X, int Y)? _lastMouse; // screen position of the last mouse move, null until the first one
 
+    /// <summary>Clock and PC battery above the controllers (null = not shown). Call <see cref="Refresh"/> after setting it.</summary>
+    public MenuStatus? Status { get; set; }
+
     /// <summary>Mouse: node hovered / clicked (index in the current ring), back (right click or the hub).</summary>
     public event Action<int>? NodeHovered, NodeClicked;
     public event Action? BackRequested;
@@ -44,11 +47,12 @@ internal sealed unsafe class RadialOverlay : NativeWindow
 
     public bool IsShown => IsWindowVisible(Handle) != 0;
 
-    /// <summary>Shows the menu. <paramref name="controllers"/> are the connected controllers (a bar under the root ring).</summary>
-    public void Show(RadialModel model, IReadOnlyList<SlotTile>? controllers = null)
+    /// <summary>Shows the menu. <paramref name="controllers"/> are the connected controllers (shown in the root ring's center).</summary>
+    public void Show(RadialModel model, IReadOnlyList<SlotTile>? controllers = null, MenuStatus? status = null)
     {
         _model = model;
         _controllers = controllers ?? [];
+        Status = status;
         _lastMouse = null;
         Gdi.GetMonitorUnderCursor(out _work, out _dpi);
         _center = (_work.Left + _work.Width / 2, _work.Top + _work.Height / 2);
@@ -176,7 +180,7 @@ internal sealed unsafe class RadialOverlay : NativeWindow
     }
 
     /// <summary>Width in pixels of a line of text in a font.</summary>
-    private static int MeasureText(string text, nint font)
+    internal static int MeasureText(string text, nint font)
     {
         var dc = CreateCompatibleDC(0);
         var old = SelectObject(dc, font);
@@ -247,9 +251,9 @@ internal sealed unsafe class RadialOverlay : NativeWindow
             b = Math.Max(b, positions[i].Y + pad);
         }
 
-        // The connected controllers: a capsule in the root ring's center; four of them on two rows of two.
+        // A capsule in the root ring's center: the clock and PC battery, then the connected controllers (four of them on two rows of two).
         int barH = Px(BarDip), barPad = Px(10), picR = Px(BarDip) / 2 - Px(4), picGap = Px(ControllerTile.PicGapDip);
-        bool drawBar = top == 0 && _controllers.Count > 0;
+        bool drawBar = top == 0 && (Status is not null || _controllers.Count > 0);
         int perRow = _controllers.Count >= 4 ? (_controllers.Count + 1) / 2 : _controllers.Count;
         var rows = new List<(int First, int[] Xs, int Width)>();
         for (int first = 0; first < _controllers.Count; first += perRow)
@@ -258,7 +262,9 @@ internal sealed unsafe class RadialOverlay : NativeWindow
             int entriesW = ControllerTile.StripLayout(_dpi, row, picR, out var xs);
             rows.Add((first, xs, barPad * 2 + entriesW));
         }
-        int barW = rows.Count == 0 ? 0 : rows.Max(row => row.Width), barTotalH = barH * rows.Count;
+        int statusH = Status is null ? 0 : barH;
+        int barW = Status is { } shown ? barPad * 2 + shown.Width(_dpi) : 0, barTotalH = statusH + barH * rows.Count;
+        foreach (var row in rows) barW = Math.Max(barW, row.Width);
         int barL = center.X - barW / 2;
         int barT = center.Y - barTotalH / 2;
         if (drawBar)
@@ -273,7 +279,7 @@ internal sealed unsafe class RadialOverlay : NativeWindow
         (int X, int Cy) EntryAt(int i)
         {
             var row = rows[i / perRow];
-            return (center.X - row.Width / 2 + barPad + row.Xs[i - row.First], barT + (i / perRow) * barH + barH / 2);
+            return (center.X - row.Width / 2 + barPad + row.Xs[i - row.First], barT + statusH + (i / perRow) * barH + barH / 2);
         }
 
         // Name of the highlighted node, in a pill right under it.
@@ -342,7 +348,7 @@ internal sealed unsafe class RadialOverlay : NativeWindow
             if (drawBar)
             {
                 int rad = barH / 2, x0 = barL - l, y0 = barT - t;
-                // A capsule, or for two rows a rounded rectangle with the same corner radius.
+                // A capsule, or for several rows a rounded rectangle with the same corner radius.
                 void Capsule(int grow, uint color)
                 {
                     canvas.Circle(x0 + rad, y0 + rad, rad + grow, color);
@@ -413,6 +419,7 @@ internal sealed unsafe class RadialOverlay : NativeWindow
             Gdi.Text(dc, fonts.Glyph, GlyphColor(Style(hub.Entry).Lit, true), hub.Glyph.ToString(),
                 center.X - l - half2, center.Y - t - half2, center.X - l + half2, center.Y - t + half2, DT_CENTER | oneLine);
 
+        if (drawBar) Status?.Paint(dc, _dpi, center.X - l, barT - t + statusH / 2);
         if (drawBar)
             for (int i = 0; i < _controllers.Count; i++)
             {

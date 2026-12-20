@@ -220,7 +220,7 @@ internal sealed class AppConfig
     /// <summary>How the main menu is drawn: <see cref="MenuLayouts.List"/> or <see cref="MenuLayouts.Radial"/>.</summary>
     public string MenuLayout { get; set; } = MenuLayouts.List;
 
-    /// <summary>Show the connected controllers (picture and battery) in the menu: in the center of the radial ring, above the list's footer.</summary>
+    /// <summary>Show the clock, the PC battery (when unplugged) and the connected controllers (picture and battery) in the menu: in the center of the radial ring, above the list's footer.</summary>
     public bool MenuShowControllers { get; set; } = true;
 
     /// <summary>

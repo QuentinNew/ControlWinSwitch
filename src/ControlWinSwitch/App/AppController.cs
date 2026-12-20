@@ -74,7 +74,7 @@ internal sealed class AppController : IDisposable, IModeHost, ICommandHost, ISet
         _pairing.Changed += RefreshSettings;
         _commands = new CommandRunner(this, window.Handle, _toast, _pads, _headset, _pairing, IsShutDown);
 
-        _menu = new MenuMode(this, _direction, _commands);
+        _menu = new MenuMode(this, _direction, _commands, _timers);
         _mouse = new MouseControlMode(this, _toast, MouseConfig);
         _slider = new SliderMode(this, _direction, _timers, _toast);
         _editor = new EditorMode(this, _store, _toast, SaveConfig);

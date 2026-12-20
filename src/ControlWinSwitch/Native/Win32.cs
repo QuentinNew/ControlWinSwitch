@@ -534,6 +534,9 @@ internal static unsafe partial class Win32
     [LibraryImport("kernel32.dll", SetLastError = true)] public static partial int Process32NextW(nint snapshot, PROCESSENTRY32W* entry);
     public const uint TH32CS_SNAPPROCESS = 0x2;
     [LibraryImport("kernel32.dll")] public static partial int GetSystemPowerStatus(SYSTEM_POWER_STATUS* status);
+    public const uint LOCALE_SSHORTTIME = 0x79;
+    [LibraryImport("kernel32.dll")] public static partial int GetLocaleInfoEx(char* locale, uint type, char* data, int count);
+    [LibraryImport("kernel32.dll")] public static partial int GetTimeFormatEx(char* locale, uint flags, void* time, char* format, char* text, int count);
     public const uint GENERIC_WRITE = 0x40000000;
     public const uint GENERIC_READ = 0x80000000, FILE_SHARE_READ = 1, FILE_SHARE_WRITE = 2, OPEN_EXISTING = 3,
         FILE_FLAG_OVERLAPPED = 0x40000000;

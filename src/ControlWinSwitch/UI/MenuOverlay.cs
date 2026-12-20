@@ -17,7 +17,7 @@ internal sealed unsafe class MenuOverlay : NativeWindow
     // Layout in DIPs.
     private const int WidthDip = 520, HeaderDip = 64, RowDip = 60, FooterDip = 48, MaxRows = 7, ConfirmRows = 2;
     private const int CornerDip = 8; // matches the Windows 11 rounded window corners
-    private const int CloseDip = 48, ControllersDip = 44, ControllerPicDip = 28;
+    private const int CloseDip = 48, StatusDip = 30, ControllersDip = 44, ControllerPicDip = 28;
     private const int SideDip = 12, GlyphXDip = 24, GlyphWidthDip = 32, LabelXDip = 72, DetailWidthDip = 150;
 
     private MenuModel? _model;
@@ -33,6 +33,9 @@ internal sealed unsafe class MenuOverlay : NativeWindow
     private MenuPage? _topPage;
     private IReadOnlyList<SlotTile> _controllers = [];
 
+    /// <summary>Clock and PC battery above the controllers (null = not shown). Call <see cref="Refresh"/> after setting it.</summary>
+    public MenuStatus? Status { get; set; }
+
     public MenuOverlay()
     {
         // Layered: position, size and pixels change together in one UpdateLayeredWindow, so a page change
@@ -44,10 +47,11 @@ internal sealed unsafe class MenuOverlay : NativeWindow
 
     public bool IsShown => IsWindowVisible(Handle) != 0;
 
-    public void Show(MenuModel model, IReadOnlyList<SlotTile>? controllers = null)
+    public void Show(MenuModel model, IReadOnlyList<SlotTile>? controllers = null, MenuStatus? status = null)
     {
         _model = model;
         _controllers = controllers ?? [];
+        Status = status;
         _lastMouseX = _lastMouseY = int.MinValue;
         _top = 0;
         _topPage = null;
@@ -166,14 +170,20 @@ internal sealed unsafe class MenuOverlay : NativeWindow
         return _model.IsConfirming ? ConfirmRows : Math.Clamp(_model.Page.Entries.Count, 1, MaxRows);
     }
 
-    /// <summary>Height of the controller strip between the rows and the footer (0 = none): main page only.</summary>
-    private int StripHeight() => _controllers.Count > 0 && _model is { IsConfirming: false, Depth: 1 } ? Px(ControllersDip) : 0;
+    /// <summary>The clock and the controllers sit between the rows and the footer of the main page only.</summary>
+    private bool OnMainPage => _model is { IsConfirming: false, Depth: 1 };
+
+    /// <summary>Height of the clock and PC battery row (0 = none).</summary>
+    private int StatusHeight() => Status is not null && OnMainPage ? Px(StatusDip) : 0;
+
+    /// <summary>Height of the controller strip under it (0 = none).</summary>
+    private int StripHeight() => _controllers.Count > 0 && OnMainPage ? Px(ControllersDip) : 0;
 
     /// <summary>Draws the current page off-screen, then moves, resizes and repaints the window in one step.</summary>
     private void Render()
     {
         int width = Px(WidthDip);
-        int height = Px(HeaderDip + VisibleRows() * RowDip + FooterDip) + StripHeight();
+        int height = Px(HeaderDip + VisibleRows() * RowDip + FooterDip) + StatusHeight() + StripHeight();
 
         var info = new BITMAPINFOHEADER
         {
@@ -322,6 +332,10 @@ internal sealed unsafe class MenuOverlay : NativeWindow
             int thumbTop = trackTop + (trackHeight - thumbHeight) * _top / (entries.Count - rows);
             Gdi.Fill(dc, Gdi.DimBrush, width - Px(7), thumbTop, width - Px(4), thumbTop + thumbHeight);
         }
+
+        int statusH = StatusHeight();
+        if (statusH > 0) Status?.Paint(dc, _dpi, width / 2, bodyBottom + statusH / 2);
+        bodyBottom += statusH;
 
         int stripH = StripHeight();
         if (stripH > 0)

@@ -10,6 +10,8 @@ namespace ControlWinSwitch.App;
 /// </summary>
 internal sealed class MenuMode : IMode
 {
+    private const uint StatusMs = 1000;
+
     private readonly IModeHost _host;
     private readonly DirectionRepeat _direction;
     private readonly CommandRunner _commands;
@@ -18,13 +20,15 @@ internal sealed class MenuMode : IMode
     private readonly RadialModel _radial = new();
     private readonly RadialOverlay _radialOverlay = new();
     private readonly RadialStick _radialStick = new(100);
+    private readonly UiTimer _statusTimer; // runs only while a menu with the clock is shown
     private bool _radialShown; // the open menu is the radial one (layout is read when the menu opens)
 
-    public MenuMode(IModeHost host, DirectionRepeat direction, CommandRunner commands)
+    public MenuMode(IModeHost host, DirectionRepeat direction, CommandRunner commands, TimerService timers)
     {
         _host = host;
         _direction = direction;
         _commands = commands;
+        _statusTimer = timers.Create(OnStatusTick);
 
         _overlay.RowHovered += OnRowHovered;
         _overlay.RowClicked += OnRowClicked;
@@ -41,10 +45,11 @@ internal sealed class MenuMode : IMode
 
     private ControllerState State => _host.State;
 
-    /// <summary>The pad is already neutral. <paramref name="tiles"/>: the controllers shown above the menu (null = none).</summary>
+    /// <summary>The pad is already neutral. <paramref name="tiles"/>: the controllers shown in the menu under the clock and PC battery (null = show none of it).</summary>
     public void Open(AppConfig config, NodeStatuses statuses, List<SlotTile>? tiles)
     {
         _radialShown = config.MenuLayout == MenuLayouts.Radial;
+        MenuStatus? status = tiles is null ? null : MenuStatus.Read();
         if (_radialShown)
         {
             _radial.Reset(MenuTree.ToPage("ControlWinSwitch", config.RadialMenu ?? [], statuses));
@@ -52,14 +57,16 @@ internal sealed class MenuMode : IMode
             _radialStick.CardinalBias = config.RadialCardinalBias * MathF.PI / 180f;
             _radialStick.Reset(); // a stick already tilted must come back to the center first
             _direction.Held = Dir.None;
-            _radialOverlay.Show(_radial, tiles);
+            _radialOverlay.Show(_radial, tiles, status);
         }
         else
         {
             _menu.Reset(MenuTree.ToPage("ControlWinSwitch", config.ListMenu ?? [], statuses, slotted: false));
             _direction.Held = _direction.Read(State, horizontal: false); // a stick already tilted must be released first, not scroll on open
-            _overlay.Show(_menu, tiles);
+            _overlay.Show(_menu, tiles, status);
         }
+        if (status is not null) _statusTimer.Start(StatusMs);
+        else _statusTimer.Stop();
         Log.Info(_radialShown ? "Menu opened (radial)" : "Menu opened");
     }
 
@@ -72,6 +79,7 @@ internal sealed class MenuMode : IMode
     /// <summary>Hides whichever layout is open (also once the settings window opened over it).</summary>
     public void HideOverlay()
     {
+        _statusTimer.Stop();
         if (_radialShown) _radialOverlay.Hide();
         else _overlay.Hide();
     }
@@ -79,8 +87,20 @@ internal sealed class MenuMode : IMode
     /// <summary>Hides both layouts (recovery after an error).</summary>
     public void HideAll()
     {
+        _statusTimer.Stop();
         _overlay.Hide();
         _radialOverlay.Hide();
+    }
+
+    /// <summary>Repaints the open menu when the minute, the PC battery or its plug changed.</summary>
+    private void OnStatusTick()
+    {
+        if (!IsOpen) return;
+        var status = MenuStatus.Read();
+        if (status == (_radialShown ? _radialOverlay.Status : _overlay.Status)) return;
+        if (_radialShown) _radialOverlay.Status = status;
+        else _overlay.Status = status;
+        Refresh();
     }
 
     /// <summary>Repaints the menu when it is open (a node's status changed).</summary>
